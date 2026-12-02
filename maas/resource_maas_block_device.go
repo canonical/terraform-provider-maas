@@ -89,7 +89,7 @@ func resourceMAASBlockDevice() *schema.Resource {
 				RequiredWith:  []string{"serial"},
 				ConflictsWith: []string{"id_path"},
 				AtLeastOneOf:  []string{"model", "id_path"},
-				Description:   "Model of the block device. Used in conjunction with `serial` argument. Conflicts with `id_path`. This argument is computed if it's not given.",
+				Description:   "Model of the block device. Used in conjunction with `serial` argument. If multiple devices share the same model and serial, use `id_path` instead. Conflicts with `id_path`. This argument is computed if it's not given.",
 			},
 			"name": {
 				Type:        schema.TypeString,
@@ -338,8 +338,7 @@ func getBlockDeviceParams(d *schema.ResourceData) *entity.BlockDeviceParams {
 
 // findBlockDeviceFromSchema searches for an existing block device on the machine using
 // a priority hierarchy: id_path (highest), then model+serial pair, then name (lowest).
-// The name match is deferred until after scanning all devices because it is the lowest
-// priority and should only be used as a fallback if no higher-priority match is found.
+// A non-unique model+serial match returns an error before falling back to name.
 func findBlockDeviceFromSchema(client *client.Client, machineID string, d *schema.ResourceData) (*entity.BlockDevice, error) {
 	blockDevices, err := client.BlockDevices.Get(machineID)
 	if err != nil {
@@ -351,22 +350,36 @@ func findBlockDeviceFromSchema(client *client.Client, machineID string, d *schem
 	serial := d.Get("serial").(string)
 	name := d.Get("name").(string)
 
-	var nameMatch *entity.BlockDevice
+	var (
+		nameMatch        *entity.BlockDevice
+		modelSerialMatch *entity.BlockDevice
+	)
+
+	modelSerialMatches := 0
 
 	for i := range blockDevices {
-		b := blockDevices[i]
+		b := &blockDevices[i]
 
 		if idPath != "" && (b.IDPath == idPath || b.Path == idPath) {
-			return &blockDevices[i], nil
+			return b, nil
 		}
 
 		if model != "" && serial != "" && b.Model == model && b.Serial == serial {
-			return &blockDevices[i], nil
+			modelSerialMatch = b
+			modelSerialMatches++
 		}
 
 		if name != "" && b.Name == name {
-			nameMatch = &blockDevices[i]
+			nameMatch = b
 		}
+	}
+
+	if modelSerialMatches > 1 {
+		return nil, fmt.Errorf("model and serial match %d block devices on machine %q (use id_path to select one)", modelSerialMatches, machineID)
+	}
+
+	if modelSerialMatch != nil {
+		return modelSerialMatch, nil
 	}
 
 	return nameMatch, nil

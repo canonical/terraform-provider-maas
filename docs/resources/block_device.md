@@ -51,7 +51,7 @@ resource "maas_block_device" "vdb" {
 - `block_size` (Number) The block size of the block device. Defaults to `512`.
 - `id_path` (String) Only used if `model` and `serial` cannot be provided. This should be a path that is fixed and doesn't change depending on the boot order or kernel version. This argument is computed if it's not given.
 - `is_boot_device` (Boolean) Boolean value indicating if the block device is set as the boot device.
-- `model` (String) Model of the block device. Used in conjunction with `serial` argument. Conflicts with `id_path`. This argument is computed if it's not given.
+- `model` (String) Model of the block device. Used in conjunction with `serial` argument. If multiple devices share the same model and serial, use `id_path` instead. Conflicts with `id_path`. This argument is computed if it's not given.
 - `partitions` (Block List) List of partition resources created for the new block device. Parameters defined below. This argument is processed in [attribute-as-blocks mode](https://www.terraform.io/docs/configuration/attr-as-blocks.html). And, it is computed if it's not given. (see [below for nested schema](#nestedblock--partitions))
 - `serial` (String) Serial number of the block device. Used in conjunction with `model` argument. Conflicts with `id_path`. This argument is computed if it's not given.
 - `tags` (Set of String) A set of tag names assigned to the new block device. This argument is computed if it's not given.
