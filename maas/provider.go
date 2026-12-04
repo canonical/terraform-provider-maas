@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 
 	"github.com/canonical/gomaasclient/client"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -128,6 +129,8 @@ type ClientConfig struct {
 	Client             *client.Client
 	InstallationMethod string
 	MAASVersion        string
+
+	networkInterfaceLinkMu sync.Mutex
 }
 
 func providerConfigure(ctx context.Context, d *schema.ResourceData) (any, diag.Diagnostics) {

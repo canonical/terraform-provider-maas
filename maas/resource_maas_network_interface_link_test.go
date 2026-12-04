@@ -156,6 +156,23 @@ func TestAccResourceMAASNetworkInterfaceLink_basic(t *testing.T) {
 		resource.TestCheckResourceAttrPair("maas_network_interface_link.test", "network_interface", "maas_network_interface_bridge.test", "id"),
 	}
 
+	updatedConfig := testAccMAASNetworkInterfaceLink(machine, cidr, gateway, "30.30.30.3", macAddress)
+	dualStackConfig := updatedConfig + `
+resource "maas_subnet" "ipv6" {
+  cidr   = "2001:db8:30:30::/64"
+  fabric = maas_fabric.test.id
+  vlan   = maas_vlan.test.vid
+  name   = "tf-subnet-link-ipv6"
+}
+
+resource "maas_network_interface_link" "ipv6" {
+  machine           = data.maas_machine.machine.id
+  network_interface = maas_network_interface_bridge.test.id
+  subnet            = maas_subnet.ipv6.cidr
+  mode              = "AUTO"
+}
+`
+
 	resource.ParallelTest(t, resource.TestCase{
 		PreCheck:          func() { testutils.PreCheck(t, []string{"TF_ACC_NETWORK_INTERFACE_MACHINE"}) },
 		ProviderFactories: testutils.TestAccProviderFactories,
@@ -169,9 +186,21 @@ func TestAccResourceMAASNetworkInterfaceLink_basic(t *testing.T) {
 			},
 			// Test update
 			{
-				Config: testAccMAASNetworkInterfaceLink(machine, cidr, gateway, "30.30.30.3", macAddress),
+				Config: updatedConfig,
 				Check: resource.ComposeTestCheckFunc(
 					append(checks, resource.TestCheckResourceAttr("maas_network_interface_link.test", "ip_address", "30.30.30.3"))...),
+			},
+			{
+				Config: dualStackConfig,
+				Check: resource.ComposeTestCheckFunc(
+					testAccMAASNetworkInterfaceLinkCheckExists("maas_network_interface_link.test", "machine"),
+					testAccMAASNetworkInterfaceLinkCheckExists("maas_network_interface_link.ipv6", "machine"),
+					resource.TestCheckResourceAttr("maas_network_interface_link.test", "ip_address", "30.30.30.3"),
+				),
+			},
+			{
+				Config: updatedConfig,
+				Check:  testAccMAASNetworkInterfaceLinkCheckExists("maas_network_interface_link.test", "machine"),
 			},
 		},
 	})
