@@ -3,7 +3,9 @@ package maas
 import (
 	"context"
 	"fmt"
+	"net"
 	"strconv"
+	"strings"
 
 	"github.com/canonical/gomaasclient/client"
 	"github.com/canonical/gomaasclient/entity"
@@ -73,19 +75,25 @@ func resourceMAASNetworkInterfaceLink() *schema.Resource {
 }
 
 func resourceNetworkInterfaceLinkCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	client := meta.(*ClientConfig).Client
+	config := meta.(*ClientConfig)
+	client := config.Client
 
 	systemID, err := getMachineOrDeviceSystemID(client, d)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 
-	networkInterface, err := getNetworkInterface(client, systemID, d.Get("network_interface").(string))
+	subnet, err := getSubnet(client, d.Get("subnet").(string))
 	if err != nil {
 		return diag.FromErr(err)
 	}
 
-	subnet, err := getSubnet(client, d.Get("subnet").(string))
+	// The API returns the whole interface after link_subnet. Serialize creates
+	// so two resources adding the same type of link take distinct snapshots.
+	config.networkInterfaceLinkMu.Lock()
+	defer config.networkInterfaceLinkMu.Unlock()
+
+	networkInterface, err := getNetworkInterface(client, systemID, d.Get("network_interface").(string))
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -120,16 +128,14 @@ func resourceNetworkInterfaceLinkRead(ctx context.Context, d *schema.ResourceDat
 		return unsetIfNotFoundError(d, err)
 	}
 
-	// Get the network interface link
-	link, err := getNetworkInterfaceLink(client, networkInterface, linkID)
-	if err != nil {
-		return unsetIfNotFoundError(d, err)
+	for _, link := range networkInterface.Links {
+		if link.ID == linkID {
+			return diag.FromErr(d.Set("ip_address", link.IPAddress))
+		}
 	}
 
-	// Set the Terraform state
-	if err := d.Set("ip_address", link.IPAddress); err != nil {
-		return diag.FromErr(err)
-	}
+	// The interface can still exist after this particular link was removed.
+	d.SetId("")
 
 	return nil
 }
@@ -212,31 +218,39 @@ func getNetworkInterfaceLinkParams(d *schema.ResourceData, subnetID int) *entity
 }
 
 func createNetworkInterfaceLink(client *client.Client, machineSystemID string, networkInterface *entity.NetworkInterface, params *entity.NetworkInterfaceLinkParams) (*entity.NetworkInterfaceLink, error) {
-	// Clear existing links
+	existing := make(map[int]struct{}, len(networkInterface.Links))
 	for _, link := range networkInterface.Links {
-		_, err := client.NetworkInterface.UnlinkSubnet(machineSystemID, networkInterface.ID, link.ID)
-		if err != nil {
-			return nil, err
-		}
+		existing[link.ID] = struct{}{}
 	}
 
-	// Create new link
-	networkInterface, err := client.NetworkInterface.LinkSubnet(machineSystemID, networkInterface.ID, params)
+	updated, err := client.NetworkInterface.LinkSubnet(machineSystemID, networkInterface.ID, params)
 	if err != nil {
 		return nil, err
 	}
 
-	return &networkInterface.Links[0], nil
-}
+	var created *entity.NetworkInterfaceLink
 
-func getNetworkInterfaceLink(client *client.Client, networkInterface *entity.NetworkInterface, linkID int) (*entity.NetworkInterfaceLink, error) {
-	for _, link := range networkInterface.Links {
-		if link.ID == linkID {
-			return &link, nil
+	for _, link := range updated.Links {
+		if _, found := existing[link.ID]; found || link.ID <= 0 || link.Subnet.ID != params.Subnet || !strings.EqualFold(link.Mode, params.Mode) {
+			continue
 		}
+
+		if params.Mode == "STATIC" && params.IPAddress != "" && !net.ParseIP(params.IPAddress).Equal(net.ParseIP(link.IPAddress)) {
+			continue
+		}
+
+		if created != nil {
+			return nil, fmt.Errorf("MAAS returned multiple new %s links for subnet %d on interface %d of %s", params.Mode, params.Subnet, networkInterface.ID, machineSystemID)
+		}
+
+		created = &link
 	}
 
-	return nil, fmt.Errorf("cannot find link (%v) on the network interface (%v) from machine (%s)", linkID, networkInterface.ID, networkInterface.SystemID)
+	if created == nil {
+		return nil, fmt.Errorf("MAAS did not return the new %s link for subnet %d on interface %d of %s", params.Mode, params.Subnet, networkInterface.ID, machineSystemID)
+	}
+
+	return created, nil
 }
 
 func deleteNetworkInterfaceLink(client *client.Client, machineSystemID string, networkInterfaceID int, linkID int) error {
