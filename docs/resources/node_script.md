@@ -3,18 +3,26 @@
 page_title: "maas_node_script Resource - terraform-provider-maas"
 subcategory: ""
 description: |-
-  Provides a resource to manage MAAS node scripts. It expects a script with metadata defined only embedded in the script, and it computes them in the Terraform state after the resource creation. Details about script metadata can be found in MAAS docs, ref: https://maas.io/docs/reference-commissioning-scripts
+  Provides a resource to manage MAAS node scripts. Script metadata must be embedded in the script and include the name field. The metadata is stored in the Terraform state after resource creation. Details about script metadata can be found in MAAS docs, ref: https://maas.io/docs/reference-commissioning-scripts
 ---
 
 # maas_node_script (Resource)
 
-Provides a resource to manage MAAS node scripts. It expects a script with metadata defined only embedded in the script, and it computes them in the Terraform state after the resource creation. Details about script metadata can be found in MAAS docs, ref: https://maas.io/docs/reference-commissioning-scripts
+Provides a resource to manage MAAS node scripts. Script metadata must be embedded in the script and include the `name` field. The metadata is stored in the Terraform state after resource creation. Details about script metadata can be found in MAAS docs, ref: https://maas.io/docs/reference-commissioning-scripts
 
 ## Example Usage
 
 ```terraform
 resource "maas_node_script" "tf_node_script" {
-  script = base64encode(file("${path.module}/scripts/dummy.sh"))
+  script = base64encode(<<-EOF
+#!/bin/bash
+# --- Start MAAS 1.0 script metadata ---
+# name: tf-node-script
+# --- End MAAS 1.0 script metadata ---
+
+echo "Hello MAAS!"
+EOF
+  )
 }
 ```
 

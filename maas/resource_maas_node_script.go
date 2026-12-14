@@ -36,10 +36,11 @@ var parallelEnumToName = map[entity.NodeScriptParallel]string{
 
 func resourceMAASNodeScript() *schema.Resource {
 	return &schema.Resource{
-		Description: "Provides a resource to manage MAAS node scripts. It expects a script with " +
-			"metadata defined only embedded in the script, and it computes them in the Terraform " +
-			"state after the resource creation. Details about script metadata can be found in MAAS " +
-			"docs, ref: https://maas.io/docs/reference-commissioning-scripts",
+		Description: "Provides a resource to manage MAAS node scripts. " +
+			"Script metadata must be embedded in the script and include the `name` field. " +
+			"The metadata is stored in the Terraform state after resource creation. " +
+			"Details about script metadata can be found in MAAS docs, ref: " +
+			"https://maas.io/docs/reference-commissioning-scripts",
 		CreateContext: resourceNodeScriptCreate,
 		ReadContext:   resourceNodeScriptRead,
 		UpdateContext: resourceNodeScriptUpdate,
