@@ -38,6 +38,9 @@ func TestAccDataSourceMAASMachine_basic(t *testing.T) {
 					resource.TestCheckResourceAttrSet("data.maas_machine.test", "block_devices.#"),
 					resource.TestCheckTypeSetElemAttr("data.maas_machine.test", "block_devices.1.tags.*", "test-tag"),
 					testAccCheckNoBlockDeviceWithName("data.maas_machine.test", "test-volume-group-virtual-test"),
+					resource.TestCheckResourceAttrSet("data.maas_machine.test", "network_interfaces.#"),
+					resource.TestCheckResourceAttrSet("data.maas_machine.test", "network_interfaces.0.mtu"),
+					testAccCheckBootInterfaceListed("data.maas_machine.test"),
 				),
 			},
 		},
@@ -62,6 +65,28 @@ func testAccCheckNoBlockDeviceWithName(resourceName, deviceName string) resource
 		}
 
 		return nil
+	}
+}
+
+func testAccCheckBootInterfaceListed(resourceName string) resource.TestCheckFunc {
+	return func(s *terraform.State) error {
+		rs, ok := s.RootModule().Resources[resourceName]
+		if !ok {
+			return fmt.Errorf("not found: %s", resourceName)
+		}
+
+		pxeMACAddress := rs.Primary.Attributes["pxe_mac_address"]
+		count, _ := strconv.Atoi(rs.Primary.Attributes["network_interfaces.#"])
+		for i := 0; i < count; i++ {
+			prefix := fmt.Sprintf("network_interfaces.%d.", i)
+			if rs.Primary.Attributes[prefix+"type"] == "physical" &&
+				rs.Primary.Attributes[prefix+"mac_address"] == pxeMACAddress &&
+				rs.Primary.Attributes[prefix+"name"] != "" {
+				return nil
+			}
+		}
+
+		return fmt.Errorf("network_interfaces does not include a named physical interface with the boot MAC address %s", pxeMACAddress)
 	}
 }
 

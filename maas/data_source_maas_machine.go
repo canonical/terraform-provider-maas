@@ -1,7 +1,9 @@
 package maas
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	"github.com/canonical/gomaasclient/entity"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -80,6 +82,101 @@ func dataSourceMAASMachine() *schema.Resource {
 				Type:        schema.TypeString,
 				Computed:    true,
 				Description: "The minimum kernel version allowed to run on this machine.",
+			},
+			"network_interfaces": {
+				Type:        schema.TypeList,
+				Computed:    true,
+				Description: "A list of network interfaces attached to the machine.",
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"enabled": {
+							Type:        schema.TypeBool,
+							Computed:    true,
+							Description: "Whether or not the network interface is enabled.",
+						},
+						"fabric": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The fabric name of the network interface.",
+						},
+						"id": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "The ID of the network interface.",
+						},
+						"mac_address": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "MAC address of the network interface.",
+						},
+						"links": {
+							Type:        schema.TypeList,
+							Computed:    true,
+							Description: "A list of IP configurations of the network interface. The IP address of an `auto` or `dhcp` link is only known once the machine is deployed.",
+							Elem: &schema.Resource{
+								Schema: map[string]*schema.Schema{
+									"ip_address": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The IP address of the link.",
+									},
+									"mode": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The connection mode of the link (e.g. `auto`).",
+									},
+									"subnet_cidr": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The CIDR of the subnet.",
+									},
+									"subnet_id": {
+										Type:        schema.TypeInt,
+										Computed:    true,
+										Description: "The ID of the subnet.",
+									},
+								},
+							},
+						},
+						"mtu": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "The MTU of the network interface.",
+						},
+						"name": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The network interface name.",
+						},
+						"parents": {
+							Type:        schema.TypeList,
+							Computed:    true,
+							Elem:        &schema.Schema{Type: schema.TypeString},
+							Description: "Parent interface names for this network interface.",
+						},
+						"tags": {
+							Type:        schema.TypeSet,
+							Computed:    true,
+							Elem:        &schema.Schema{Type: schema.TypeString},
+							Description: "A set of tag names assigned to the network interface.",
+						},
+						"type": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The network interface type (e.g. `physical`).",
+						},
+						"vid": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "The network interface VLAN traffic segregation ID.",
+						},
+						"vlan": {
+							Type:        schema.TypeInt,
+							Computed:    true,
+							Description: "Database ID of the VLAN the network interface is connected to.",
+						},
+					},
+				},
 			},
 			"pool": {
 				Type:        schema.TypeString,
@@ -161,22 +258,67 @@ func dataSourceMachineRead(ctx context.Context, d *schema.ResourceData, meta any
 	}
 
 	tfState := map[string]any{
-		"id":               machine.SystemID,
-		"architecture":     machine.Architecture,
-		"min_hwe_kernel":   machine.MinHWEKernel,
-		"hostname":         machine.Hostname,
-		"domain":           machine.Domain.Name,
-		"zone":             machine.Zone.Name,
-		"pool":             machine.Pool.Name,
-		"power_type":       machine.PowerType,
-		"power_parameters": powerParamsJSON,
-		"pxe_mac_address":  machine.BootInterface.MACAddress,
-		"status":           machine.StatusName,
-		"block_devices":    getShortBlockDeviceMachineParameters(physicalBlockDevices),
+		"id":                 machine.SystemID,
+		"architecture":       machine.Architecture,
+		"min_hwe_kernel":     machine.MinHWEKernel,
+		"hostname":           machine.Hostname,
+		"domain":             machine.Domain.Name,
+		"zone":               machine.Zone.Name,
+		"pool":               machine.Pool.Name,
+		"power_type":         machine.PowerType,
+		"power_parameters":   powerParamsJSON,
+		"pxe_mac_address":    machine.BootInterface.MACAddress,
+		"status":             machine.StatusName,
+		"block_devices":      getShortBlockDeviceMachineParameters(physicalBlockDevices),
+		"network_interfaces": getShortNetworkInterfaceMachineParameters(machine.InterfaceSet),
 	}
 	if err := setTerraformState(d, tfState); err != nil {
 		return diag.FromErr(err)
 	}
 
 	return nil
+}
+
+func getShortNetworkInterfaceMachineParameters(networkInterfaces []entity.NetworkInterface) []map[string]any {
+	// sort network interfaces by ID
+	sorted := slices.Clone(networkInterfaces)
+	slices.SortFunc(sorted, func(a, b entity.NetworkInterface) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	params := make([]map[string]any, len(sorted))
+	for i, networkInterface := range sorted {
+		params[i] = map[string]any{
+			"id":          networkInterface.ID,
+			"name":        networkInterface.Name,
+			"mac_address": networkInterface.MACAddress,
+			"type":        networkInterface.Type,
+			"enabled":     networkInterface.Enabled,
+			"parents":     networkInterface.Parents,
+			"vlan":        networkInterface.VLAN.ID,
+			"vid":         networkInterface.VLAN.VID,
+			"fabric":      networkInterface.VLAN.Fabric,
+			"mtu":         networkInterface.EffectiveMTU,
+			"tags":        networkInterface.Tags,
+			"links":       getShortNetworkInterfaceLinkParameters(networkInterface.Links),
+		}
+	}
+
+	return params
+}
+
+// getShortNetworkInterfaceLinkParameters flattens the IP configurations of a
+// network interface for the nested links schema.
+func getShortNetworkInterfaceLinkParameters(links []entity.NetworkInterfaceLink) []map[string]any {
+	params := make([]map[string]any, len(links))
+	for i, link := range links {
+		params[i] = map[string]any{
+			"ip_address":  link.IPAddress,
+			"mode":        link.Mode,
+			"subnet_cidr": link.Subnet.CIDR,
+			"subnet_id":   link.Subnet.ID,
+		}
+	}
+
+	return params
 }

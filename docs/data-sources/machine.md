@@ -46,6 +46,7 @@ data "maas_machine" "test_by_pxe_mac_address" {
 - `domain` (String) The domain of the machine.
 - `id` (String) The ID of this resource.
 - `min_hwe_kernel` (String) The minimum kernel version allowed to run on this machine.
+- `network_interfaces` (List of Object) A list of network interfaces attached to the machine. (see [below for nested schema](#nestedatt--network_interfaces))
 - `pool` (String) The resource pool of the machine.
 - `power_parameters` (String, Sensitive) Serialized JSON string containing the parameters specific to the `power_type`. See [Power types](https://maas.io/docs/api#power-types) section for a list of the available power parameters for each power type.
 - `power_type` (String) The power management type (e.g. `ipmi`) of the machine.
@@ -64,3 +65,32 @@ Read-Only:
 - `serial` (String)
 - `size_gigabytes` (Number)
 - `tags` (Set of String)
+
+
+<a id="nestedatt--network_interfaces"></a>
+### Nested Schema for `network_interfaces`
+
+Read-Only:
+
+- `enabled` (Boolean)
+- `fabric` (String)
+- `id` (Number)
+- `links` (List of Object) (see [below for nested schema](#nestedobjatt--network_interfaces--links))
+- `mac_address` (String)
+- `mtu` (Number)
+- `name` (String)
+- `parents` (List of String)
+- `tags` (Set of String)
+- `type` (String)
+- `vid` (Number)
+- `vlan` (Number)
+
+<a id="nestedobjatt--network_interfaces--links"></a>
+### Nested Schema for `network_interfaces.links`
+
+Read-Only:
+
+- `ip_address` (String)
+- `mode` (String)
+- `subnet_cidr` (String)
+- `subnet_id` (Number)
