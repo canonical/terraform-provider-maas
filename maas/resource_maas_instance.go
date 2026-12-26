@@ -8,6 +8,7 @@ import (
 	"github.com/canonical/gomaasclient/client"
 	"github.com/canonical/gomaasclient/entity"
 	"github.com/canonical/gomaasclient/entity/node"
+	"github.com/hashicorp/go-cty/cty"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
@@ -148,10 +149,19 @@ func resourceMAASInstance() *schema.Resource {
 							Description: "Hardware enablement kernel to use with the image. Only used when deploying Ubuntu.",
 						},
 						"user_data": {
-							Type:        schema.TypeString,
-							Optional:    true,
-							ForceNew:    true,
-							Description: "Cloud-init user data script that gets run on the machine once it has deployed. A good practice is to set this with `file(\"/tmp/user-data.txt\")`, where `/tmp/user-data.txt` is a cloud-init script.",
+							Type:          schema.TypeString,
+							Optional:      true,
+							ForceNew:      true,
+							ConflictsWith: []string{"deploy_params.0.user_data_wo"},
+							Description:   "Cloud-init user data script that gets run on the machine once it has deployed. A good practice is to set this with `file(\"/tmp/user-data.txt\")`, where `/tmp/user-data.txt` is a cloud-init script.",
+						},
+						"user_data_wo": {
+							Type:          schema.TypeString,
+							Optional:      true,
+							WriteOnly:     true,
+							Sensitive:     true,
+							ConflictsWith: []string{"deploy_params.0.user_data"},
+							Description:   "Cloud-init user data supplied only at deployment. Use an ephemeral variable to keep the value out of the Terraform plan and state. Conflicts with `user_data`. Changes to this value alone do not trigger redeployment. Use `terraform apply -replace` to redeploy the instance.",
 						},
 					},
 				},
@@ -309,6 +319,11 @@ func resourceMAASInstance() *schema.Resource {
 func resourceInstanceCreate(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	client := meta.(*ClientConfig).Client
 
+	deployParams, diags := getMachineDeployParams(d)
+	if diags.HasError() {
+		return diags
+	}
+
 	// Allocate MAAS machine
 	machine, err := client.Machines.Allocate(getMachinesAllocateParams(d))
 	if err != nil {
@@ -325,7 +340,7 @@ func resourceInstanceCreate(ctx context.Context, d *schema.ResourceData, meta an
 	}
 
 	// Deploy MAAS machine
-	machine, err = client.Machine.Deploy(machine.SystemID, getMachineDeployParams(d))
+	machine, err = client.Machine.Deploy(machine.SystemID, deployParams)
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -424,23 +439,39 @@ func getMachinesAllocateParams(d *schema.ResourceData) *entity.MachineAllocatePa
 	return &entity.MachineAllocateParams{}
 }
 
-func getMachineDeployParams(d *schema.ResourceData) *entity.MachineDeployParams {
-	if p, ok := d.GetOk("deploy_params"); ok {
-		deployParamsData := p.([]any)
-		if deployParamsData[0] != nil {
-			deployParams := deployParamsData[0].(map[string]any)
+func getMachineDeployParams(d *schema.ResourceData) (*entity.MachineDeployParams, diag.Diagnostics) {
+	params := &entity.MachineDeployParams{}
 
-			return &entity.MachineDeployParams{
-				DistroSeries:    deployParams["distro_series"].(string),
-				EnableHwSync:    deployParams["enable_hw_sync"].(bool),
-				EphemeralDeploy: deployParams["ephemeral"].(bool),
-				HWEKernel:       deployParams["hwe_kernel"].(string),
-				UserData:        base64Encode([]byte(deployParams["user_data"].(string))),
-			}
-		}
+	p, ok := d.GetOk("deploy_params")
+	if !ok {
+		return params, nil
 	}
 
-	return &entity.MachineDeployParams{}
+	// Write-only arguments are available only in the raw configuration.
+	raw, diags := d.GetRawConfigAt(cty.GetAttrPath("deploy_params").IndexInt(0).GetAttr("user_data_wo"))
+	if diags.HasError() {
+		return nil, diags
+	}
+
+	if !raw.IsKnown() || !raw.Type().Equals(cty.String) {
+		return nil, diag.Errorf("deploy_params.user_data_wo must be a known string at deployment")
+	}
+
+	userData := d.Get("deploy_params.0.user_data").(string)
+	if !raw.IsNull() {
+		userData = raw.AsString()
+	}
+
+	params.UserData = base64Encode([]byte(userData))
+
+	if deployParams, ok := p.([]any)[0].(map[string]any); ok {
+		params.DistroSeries = deployParams["distro_series"].(string)
+		params.EnableHwSync = deployParams["enable_hw_sync"].(bool)
+		params.EphemeralDeploy = deployParams["ephemeral"].(bool)
+		params.HWEKernel = deployParams["hwe_kernel"].(string)
+	}
+
+	return params, nil
 }
 
 func getReleaseParams(d *schema.ResourceData) *entity.MachineReleaseParams {
