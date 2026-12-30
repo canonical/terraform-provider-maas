@@ -152,7 +152,7 @@ func dataSourceVMHostRead(ctx context.Context, d *schema.ResourceData, meta inte
 	}
 
 	if certificate, ok := vmHostParameters["certificate"]; ok {
-		tfState["certificate"] = certificate
+		tfState["certificate"] = stripWhitespace(certificate)
 	}
 
 	if project, ok := vmHostParameters["project"]; ok {
@@ -160,7 +160,7 @@ func dataSourceVMHostRead(ctx context.Context, d *schema.ResourceData, meta inte
 	}
 
 	if key, ok := vmHostParameters["key"]; ok {
-		tfState["key"] = key
+		tfState["key"] = stripWhitespace(key)
 	}
 
 	if err := setTerraformState(d, tfState); err != nil {
