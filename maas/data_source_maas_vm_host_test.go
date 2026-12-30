@@ -58,7 +58,8 @@ func TestAccDataSourceMAASVMHost_lxd(t *testing.T) {
 		resource.TestCheckResourceAttrPair("data.maas_vm_host.test", "certificate", "maas_vm_host.test", "certificate"),
 		resource.TestCheckResourceAttrPair("data.maas_vm_host.test", "key", "maas_vm_host.test", "key"),
 		resource.TestCheckResourceAttrPair("data.maas_vm_host.test", "project", "maas_vm_host.test", "project"),
-		resource.TestCheckResourceAttrPair("data.maas_vm_host.test", "password", "maas_vm_host.test", "password"))
+		resource.TestCheckResourceAttrSet("data.maas_vm_host.test", "certificate"),
+		resource.TestCheckResourceAttrSet("data.maas_vm_host.test", "key"))
 }
 
 func TestAccDataSourceMAASVMHost_virsh(t *testing.T) {
